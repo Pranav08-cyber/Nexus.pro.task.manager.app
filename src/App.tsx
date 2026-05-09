@@ -26,6 +26,8 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "active" | "completed">("all");
   const [activeTab, setActiveTab] = useState<'dashboard' | 'tasks' | 'pomodoro' | 'productivity' | 'projects'>("dashboard");
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     const saved = localStorage.getItem('nexus-theme');
     return (saved === 'light' || saved === 'dark') ? saved : 'dark';
@@ -125,16 +127,22 @@ export default function App() {
             <div className="absolute top-[20%] right-[10%] w-[300px] h-[300px] bg-cyan-500/5 rounded-full blur-[100px] animate-pulse" style={{ animationDelay: '4s' }} />
           </div>
 
-          <Sidebar activeTab={activeTab} onTabChange={setActiveTab} />
+          <Sidebar 
+            activeTab={activeTab} 
+            onTabChange={setActiveTab} 
+            isOpen={isMobileMenuOpen}
+            onClose={() => setIsMobileMenuOpen(false)}
+          />
           <Navbar 
             searchQuery={searchQuery} 
             setSearchQuery={setSearchQuery} 
             theme={theme} 
             toggleTheme={toggleTheme} 
+            onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
           />
 
           <main className="lg:pl-64 min-h-screen z-10 relative">
-            <div className="mx-auto max-w-7xl px-10 py-12">
+            <div className="mx-auto max-w-7xl px-4 sm:px-10 py-12">
               
               <AnimatePresence mode="wait">
                 {activeTab === 'dashboard' && (
@@ -145,7 +153,7 @@ export default function App() {
                     exit={{ opacity: 0, y: -10 }}
                   >
               {/* Header Row */}
-                    <div className="flex items-center justify-between mb-10">
+                    <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-6">
                       <div>
                         <h2 className="text-4xl sm:text-5xl font-bold tracking-tight text-gradient">
                             Focus Today
