@@ -1,0 +1,140 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // --- Entity Validations ---
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'email', 'fullName', 'isOnboarded', 'createdAt']) 
+        && data.id is string && data.id.size() <= 128
+        && data.email is string && data.email.size() <= 256
+        && data.fullName is string && data.fullName.size() <= 100
+        && data.isOnboarded is bool
+        && data.createdAt is number
+        && data.id == request.auth.uid; // Identity Integrity
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['userId', 'title', 'completed', 'priority', 'category', 'createdAt', 'timeSpent'])
+        && data.userId is string && data.userId == request.auth.uid
+        && data.title is string && data.title.size() <= 300
+        && data.completed is bool
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && data.category is string && data.category.size() <= 100
+        && data.createdAt is number
+        && data.timeSpent is number;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['userId', 'name', 'domain', 'createdAt'])
+        && data.userId is string && data.userId == request.auth.uid
+        && data.name is string && data.name.size() <= 100
+        && data.domain is string && data.domain.size() <= 100
+        && data.createdAt is number;
+    }
+
+    function isValidMilestone(data) {
+      return data.keys().hasAll(['projectId', 'userId', 'title', 'completed', 'createdAt'])
+        && data.projectId is string && isValidId(data.projectId)
+        && data.userId is string && data.userId == request.auth.uid
+        && data.title is string && data.title.size() <= 200
+        && data.completed is bool
+        && data.createdAt is number;
+    }
+
+    // --- Match Blocks ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(incoming());
+      allow update: if isOwner(userId) 
+        && isValidUser(incoming())
+        && incoming().createdAt == existing().createdAt // Immutable createdAt
+        && incoming().email == existing().email // Immutable email for security
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'avatar', 'isOnboarded', 'updatedAt']);
+    }
+
+    match /projects/{projectId} {
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(projectId) && isValidProject(incoming());
+      allow update: if isOwner(resource.data.userId) 
+        && isValidProject(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'domain', 'updatedAt']);
+      allow delete: if isOwner(resource.data.userId);
+
+      match /milestones/{milestoneId} {
+        allow list: if isSignedIn() && get(/databases/$(database)/documents/projects/$(projectId)).data.userId == request.auth.uid;
+        allow get: if isSignedIn() && get(/databases/$(database)/documents/projects/$(projectId)).data.userId == request.auth.uid;
+        allow create: if isSignedIn() 
+          && isValidId(milestoneId) 
+          && isValidMilestone(incoming())
+          && incoming().projectId == projectId
+          && get(/databases/$(database)/documents/projects/$(projectId)).data.userId == request.auth.uid;
+        allow update: if isSignedIn()
+          && get(/databases/$(database)/documents/projects/$(projectId)).data.userId == request.auth.uid
+          && isValidMilestone(incoming())
+          && incoming().projectId == existing().projectId
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'completed', 'deadline', 'updatedAt']);
+        allow delete: if isSignedIn() && get(/databases/$(database)/documents/projects/$(projectId)).data.userId == request.auth.uid;
+      }
+    }
+
+    match /tasks/{taskId} {
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
+      
+      allow create: if isSignedIn() 
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && incoming().userId == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && resource.data.userId == request.auth.uid
+        && isValidTask(incoming())
+        && incoming().userId == existing().userId // Immutable owner
+        && incoming().createdAt == existing().createdAt // Immutable creation time
+        && (
+          // Action: Toggle completion
+          (incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'completedAt', 'updatedAt'])) ||
+          // Action: Update timer
+          (incoming().diff(existing()).affectedKeys().hasOnly(['timeSpent', 'isTimerRunning', 'updatedAt'])) ||
+          // Action: Full Edit
+          (incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'priority', 'category', 'updatedAt', 'isTimerRunning', 'timeSpent']))
+        );
+
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+  }
+}

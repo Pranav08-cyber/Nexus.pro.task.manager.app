@@ -1,0 +1,6 @@
+{
+  "name": "Nexus Pro Task Manager",
+  "description": "A high-performance neural workspace for task orchestration and mission tracking. Features a cinematic interface with real-time Firestore synchronization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
